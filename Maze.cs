@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 
@@ -91,6 +92,10 @@ namespace QLearningConsole
         }
 
         public CellKind KindOf(int state) => _kind[state];
+
+        /// Devuelve el bonus asociado a una moneda concreta.
+        public double CoinBonusOf(int state) => _cellBonus[state] == 0.0 ? RewardCoin : _cellBonus[state];
+
         public bool IsTerminal(int state) => _kind[state] == CellKind.Goal;
         public bool IsWall(int state, Action a) => _wall[state, (int)a];
 
@@ -119,7 +124,7 @@ namespace QLearningConsole
                     }
                     break;
                 case CellKind.Coin:
-                    r = RewardCoin + RewardStep;
+                    r = CoinBonusOf(next) + RewardStep;
                     break;
             }
 
@@ -185,47 +190,108 @@ namespace QLearningConsole
             int cols = int.Parse(header[1]);
 
             int start = 0, goal = rows * cols - 1;
-            var pits = new List<(int s, double p)>();
-            var coins = new List<(int s, double b)>();
+            var pits = new List<(int state, double probability)>();
+            var coins = new List<(int state, double bonus)>();
 
             int gridStart = 1;
             for (int i = 1; i < lines.Length && lines[i].StartsWith("@"); i++)
             {
-                var tok = lines[i].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                int r = int.Parse(tok[1]);
-                int c = int.Parse(tok[2]);
-                int state = r * cols + c;
-                switch (tok[0])
-                {
-                    case "@start": start = state; break;
-                    case "@goal": goal = state; break;
-                    case "@pit": pits.Add((state, double.Parse(tok[3], System.Globalization.CultureInfo.InvariantCulture))); break;
-                    case "@coin": coins.Add((state, double.Parse(tok[3], System.Globalization.CultureInfo.InvariantCulture))); break;
-                }
+                ApplyMetadata(lines[i], cols, ref start, ref goal, pits, coins);
                 gridStart = i + 1;
             }
 
             var maze = new Maze(rows, cols, start, goal);
-            int rowIdx = 0;
-            for (int i = gridStart; i < lines.Length && rowIdx < rows; i++)
+            int rowIndex = 0;
+            for (int i = gridStart; i < lines.Length && rowIndex < rows; i++)
             {
-                string line = lines[i].TrimEnd();
-                for (int c = 0; c < cols && c < line.Length; c++)
+                string[] cellTokens = SplitMapRow(lines[i], cols);
+                for (int col = 0; col < cols; col++)
                 {
-                    char ch = line[c];
-                    int s = maze.ToState(rowIdx, c);
-                    if (ch == 'U') maze.AddWall(s, Action.Up);
-                    if (ch == 'R') maze.AddWall(s, Action.Right);
-                    if (ch == 'D') maze.AddWall(s, Action.Down);
-                    if (ch == 'L') maze.AddWall(s, Action.Left);
+                    int state = maze.ToState(rowIndex, col);
+                    ApplyWallToken(maze, state, cellTokens[col]);
                 }
-                rowIdx++;
+                rowIndex++;
             }
 
-            foreach (var (s, p) in pits) maze.SetPit(s, p);
-            foreach (var (s, b) in coins) maze.SetCoin(s, b);
+            if (rowIndex != rows)
+            {
+                throw new InvalidDataException($"El mapa contiene {rowIndex} filas, pero se esperaban {rows}.");
+            }
+
+            foreach (var (state, probability) in pits) maze.SetPit(state, probability);
+            foreach (var (state, bonus) in coins) maze.SetCoin(state, bonus);
 
             return maze;
+        }
+
+        /// Interpreta una línea de metadatos y la añade a la configuración del mapa.
+        private static void ApplyMetadata(
+            string line,
+            int cols,
+            ref int start,
+            ref int goal,
+            List<(int state, double probability)> pits,
+            List<(int state, double bonus)> coins)
+        {
+            string[] tokens = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            int row = int.Parse(tokens[1], CultureInfo.InvariantCulture);
+            int col = int.Parse(tokens[2], CultureInfo.InvariantCulture);
+            int state = row * cols + col;
+
+            switch (tokens[0])
+            {
+                case "@start":
+                    start = state;
+                    break;
+                case "@goal":
+                    goal = state;
+                    break;
+                case "@pit":
+                    pits.Add((state, double.Parse(tokens[3], CultureInfo.InvariantCulture)));
+                    break;
+                case "@coin":
+                    coins.Add((state, double.Parse(tokens[3], CultureInfo.InvariantCulture)));
+                    break;
+                default:
+                    throw new InvalidDataException($"Metadato no reconocido: {tokens[0]}");
+            }
+        }
+
+        /// Divide una fila del mapa aceptando formato compacto o celdas separadas por espacios.
+        private static string[] SplitMapRow(string line, int expectedCols)
+        {
+            string trimmedLine = line.Trim();
+            string[] tokens = trimmedLine.Contains(' ')
+                ? trimmedLine.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                : trimmedLine.Select(ch => ch.ToString()).ToArray();
+
+            if (tokens.Length != expectedCols)
+            {
+                throw new InvalidDataException($"La fila '{line}' contiene {tokens.Length} celdas, pero se esperaban {expectedCols}.");
+            }
+
+            return tokens;
+        }
+
+        /// Añade al laberinto las paredes codificadas en una celda del fichero.
+        private static void ApplyWallToken(Maze maze, int state, string token)
+        {
+            if (token == ".")
+            {
+                return;
+            }
+
+            foreach (char wall in token.ToUpperInvariant())
+            {
+                maze.AddWall(state, wall switch
+                {
+                    'U' => Action.Up,
+                    'R' => Action.Right,
+                    'D' => Action.Down,
+                    'L' => Action.Left,
+                    _ => throw new InvalidDataException($"Pared no reconocida: {wall}")
+                });
+            }
         }
     }
 }

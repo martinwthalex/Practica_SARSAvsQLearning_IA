@@ -1,0 +1,13 @@
+﻿map,config,algorithm,runs,success_rate_last_avg,average_steps_last_avg,average_reward_last_avg,elapsed_ms_avg,total_updates_avg
+base,config_a,QLearning,5,100,8.896,92.104,2.2,14216.4
+base,config_a,Sarsa,5,100,8.86,92.14,1.4,14166.4
+base,config_b,QLearning,5,100,8.448,92.552,1.4,13655.6
+base,config_b,Sarsa,5,100,8.472,92.528,1,13642.6
+base,config_c,QLearning,5,100,8.832,92.168,1,14099.8
+base,config_c,Sarsa,5,100,8.844,92.156,1,14232.4
+hazards,config_a,QLearning,5,98.4,8.86,93.52,1,12105.2
+hazards,config_a,Sarsa,5,100,9.08,92.22,1,13350.8
+hazards,config_b,QLearning,5,99.6,8.476,96.564,1,11703.2
+hazards,config_b,Sarsa,5,100,8.552,92.448,1,13124.8
+hazards,config_c,QLearning,5,99.2,8.904,95.096,1,12100.4
+hazards,config_c,Sarsa,5,100,9,92.06,1,13505.6

@@ -1,11 +1,12 @@
 using System;
+using System.Collections.Generic;
 
 namespace QLearningConsole
 {
     public enum Algorithm { QLearning, Sarsa }
 
     /// Agente de aprendizaje por refuerzo tabular.
-    /// El alumno debe completar los métodos marcados con TODO.
+    /// Mantiene la tabla Q y aplica las reglas de SARSA o Q-Learning.
     public class LearningAgent
     {
         public double[,] Q { get; }
@@ -35,28 +36,50 @@ namespace QLearningConsole
         /// en caso contrario la de mayor valor Q.
         public int SelectAction(int state)
         {
-            // TODO: implementar ε-greedy
-            throw new NotImplementedException();
+            if (_rng.NextDouble() < Epsilon)
+            {
+                return _rng.Next(_numActions);
+            }
+
+            return SelectGreedyAction(state);
         }
 
         public int ArgMaxAction(int state)
         {
-            // TODO: devolver el índice de acción con mayor Q[state, a]
-            throw new NotImplementedException();
+            int bestAction = 0;
+            double bestValue = Q[state, bestAction];
+
+            for (int action = 1; action < _numActions; action++)
+            {
+                if (Q[state, action] > bestValue)
+                {
+                    bestAction = action;
+                    bestValue = Q[state, action];
+                }
+            }
+
+            return bestAction;
         }
 
         public double MaxQ(int state)
         {
-            // TODO: devolver max_a Q[state, a]
-            throw new NotImplementedException();
+            double bestValue = Q[state, 0];
+
+            for (int action = 1; action < _numActions; action++)
+            {
+                bestValue = Math.Max(bestValue, Q[state, action]);
+            }
+
+            return bestValue;
         }
 
         /// Regla Q-Learning (off-policy):
         ///   Q(s,a) ← Q(s,a) + α · [ r + γ · max_a' Q(s',a') − Q(s,a) ]
         public void UpdateQLearning(int s, int a, double r, int sNext, bool done)
         {
-            // TODO: implementar la actualización (cuidado con el caso terminal)
-            throw new NotImplementedException();
+            double futureValue = done ? 0.0 : Gamma * MaxQ(sNext);
+            double target = r + futureValue;
+            Q[s, a] += Alpha * (target - Q[s, a]);
         }
 
         /// Regla SARSA (on-policy):
@@ -64,23 +87,77 @@ namespace QLearningConsole
         /// donde a' es la acción realmente elegida en s' por la política ε-greedy.
         public void UpdateSarsa(int s, int a, double r, int sNext, int aNext, bool done)
         {
-            // TODO: implementar la actualización (cuidado con el caso terminal)
-            throw new NotImplementedException();
+            double futureValue = done ? 0.0 : Gamma * Q[sNext, aNext];
+            double target = r + futureValue;
+            Q[s, a] += Alpha * (target - Q[s, a]);
         }
 
         /// Ejecuta un episodio completo desde env.StartState hasta el final (terminal o maxSteps).
         /// Devuelve pasos, recompensa total y si se alcanzó la meta.
         public EpisodeResult RunEpisode(Maze env, int maxSteps = 500)
         {
-            // TODO: bucle de episodio
-            //  1) resetear state = env.StartState
-            //  2) elegir acción inicial con SelectAction
-            //  3) repetir:
-            //       - llamar env.Step para obtener (next, r, done)
-            //       - actualizar Q con UpdateQLearning o UpdateSarsa según Algo
-            //       - si done: salir
-            //       - sincronizar state / action para la siguiente iteración
-            throw new NotImplementedException();
+            int state = env.StartState;
+            int action = SelectAction(state);
+            double totalReward = 0.0;
+            // Guarda las monedas ya recogidas para evitar recompensas infinitas en bucles.
+            var collectedCoins = new HashSet<int>();
+
+            for (int step = 1; step <= maxSteps; step++)
+            {
+                (int nextState, double reward, bool done) = env.Step(state, (Action)action, _rng);
+                reward = ApplyCoinCollection(env, nextState, reward, collectedCoins);
+                totalReward += reward;
+
+                int nextAction = done ? 0 : SelectAction(nextState);
+
+                if (Algo == Algorithm.QLearning)
+                {
+                    UpdateQLearning(state, action, reward, nextState, done);
+                }
+                else
+                {
+                    UpdateSarsa(state, action, reward, nextState, nextAction, done);
+                }
+
+                if (done)
+                {
+                    bool reachedGoal = nextState == env.GoalState;
+                    return new EpisodeResult(step, totalReward, reachedGoal);
+                }
+
+                state = nextState;
+                action = nextAction;
+            }
+
+            return new EpisodeResult(maxSteps, totalReward, false);
+        }
+
+        /// Mantiene cada moneda como recompensa única dentro de un episodio.
+        private static double ApplyCoinCollection(Maze env, int state, double reward, HashSet<int> collectedCoins)
+        {
+            if (env.KindOf(state) == CellKind.Coin && !collectedCoins.Add(state))
+            {
+                return reward - env.CoinBonusOf(state);
+            }
+
+            return reward;
+        }
+
+        /// Elige una acción óptima al azar si hay empate entre valores Q.
+        private int SelectGreedyAction(int state)
+        {
+            double bestValue = MaxQ(state);
+            var bestActions = new List<int>();
+
+            for (int action = 0; action < _numActions; action++)
+            {
+                if (Q[state, action] == bestValue)
+                {
+                    bestActions.Add(action);
+                }
+            }
+
+            return bestActions[_rng.Next(bestActions.Count)];
         }
     }
 

@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Memoria - Práctica 3 SARSA vs Q-Learning</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 20mm 16mm 18mm 16mm;
+    }
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      color: #111827;
+      line-height: 1.45;
+      font-size: 10.5pt;
+    }
+    .print-header {
+      position: fixed;
+      top: -11mm;
+      right: 0;
+      width: 100%;
+      text-align: right;
+      font-size: 8.5pt;
+      color: #374151;
+    }
+    h1 {
+      font-size: 24pt;
+      margin: 0 0 14px;
+    }
+    h2 {
+      font-size: 17pt;
+      margin: 34px 0 10px;
+      border-bottom: 1px solid #d1d5db;
+      padding-bottom: 4px;
+      break-after: avoid;
+      page-break-after: avoid;
+    }
+    h3 {
+      font-size: 13.5pt;
+      margin: 20px 0 8px;
+    }
+    h4 {
+      font-size: 11.5pt;
+      margin: 14px 0 6px;
+    }
+    p {
+      margin: 0 0 9px;
+    }
+    ul {
+      margin: 4px 0 12px 22px;
+      padding: 0;
+    }
+    li {
+      margin-bottom: 4px;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      margin: 12px 0 16px;
+      font-size: 8.7pt;
+      break-inside: auto;
+      page-break-inside: auto;
+    }
+    th, td {
+      border: 1px solid #cbd5e1;
+      padding: 5px 6px;
+      vertical-align: top;
+    }
+    th {
+      background: #f3f4f6;
+      font-weight: 700;
+    }
+    code {
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 9.3pt;
+    }
+    pre {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      padding: 10px;
+      overflow: hidden;
+      page-break-inside: avoid;
+      white-space: pre;
+      font-size: 8.7pt;
+    }
+    figure {
+      margin: 14px 0 18px;
+      page-break-inside: avoid;
+    }
+    figure img {
+      width: 100%;
+      max-height: 190mm;
+      object-fit: contain;
+    }
+    figcaption {
+      color: #4b5563;
+      font-size: 8.8pt;
+      text-align: center;
+      margin-top: 4px;
+    }
+  </style>
+</head>
+<body>
+<h1>Práctica 3 - Aprendizaje por Refuerzo</h1>
+<p>SARSA vs Q-Learning sobre un laberinto 5x5 Inteligencia Artificial Avanzada Curso 2025-2026</p>
+<p>Autores: Alejandro Martín, Alvaro Camas y Andrés Luque</p>
+<h2>1. Planteamiento</h2>
+<p>La práctica consiste en entrenar un agente que se mueve por un laberinto 5x5. El agente empieza en la casilla <code>S</code>, debe llegar a <code>G</code> y aprende a partir de recompensas, no a partir de una ruta escrita a mano.</p>
+<p>El problema se ha modelado como aprendizaje por refuerzo tabular. Cada celda del mapa es un estado. Las acciones posibles son cuatro: <code>Up</code>, <code>Right</code>, <code>Down</code> y <code>Left</code>. Si una acción choca contra un muro, el agente permanece en la misma celda y recibe el coste normal de movimiento. Llegar a la meta termina el episodio.</p>
+<p>El objetivo principal no era solo que el agente encontrara un camino, sino comparar dos algoritmos parecidos en apariencia pero distintos en su comportamiento:</p>
+<ul>
+<li>Q-Learning, que aprende una política greedy respecto a la tabla Q aunque durante el entrenamiento explore.</li>
+<li>SARSA, que aprende usando la acción realmente elegida por la política epsilon-greedy.</li>
+</ul>
+<p>Esa diferencia importa poco en un mapa limpio. Se vuelve más interesante cuando hay riesgo, porque SARSA incorpora el coste real de explorar cerca de zonas peligrosas.</p>
+<h2>2. Entorno y recompensas</h2>
+<p>El mapa base tiene 25 estados. Las paredes interiores son fijas y las exteriores se crean automáticamente. La configuración por defecto es:</p>
+<table>
+<thead><tr>
+<th>Elemento</th>
+<th>Valor</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>Recompensa por movimiento</td>
+<td>-1</td>
+</tr>
+<tr>
+<td>Recompensa por llegar a meta</td>
+<td>100</td>
+</tr>
+<tr>
+<td>Número de acciones</td>
+<td>4</td>
+</tr>
+<tr>
+<td>Número de episodios por experimento</td>
+<td>500</td>
+</tr>
+<tr>
+<td>Máximo de pasos por episodio</td>
+<td>500</td>
+</tr>
+</tbody></table>
+<p>También se ha implementado un segundo mapa con celdas especiales:</p>
+<ul>
+<li><code>X</code>: pozo. Al entrar, el episodio puede terminar con una penalización fuerte.</li>
+<li><code>$</code>: moneda. Al entrar, el agente obtiene un bonus adicional.</li>
+</ul>
+<p>Las monedas se tratan como recogibles de un solo uso dentro de cada episodio. Esto evita que el agente aprenda bucles artificiales para sumar recompensa sin avanzar hacia la meta. Es una decisión importante: si la moneda pudiera recogerse infinitas veces, la tarea dejaría de ser realmente &quot;llegar a G&quot;.</p>
+<h2>3. Implementación</h2>
+<p>La solución mantiene separadas las tres piezas principales:</p>
+<ul>
+<li><code>Maze</code>: define el entorno, paredes, recompensas, meta, pozos, monedas y carga desde fichero.</li>
+<li><code>LearningAgent</code>: contiene la tabla Q, selecciona acciones y aplica SARSA o Q-Learning.</li>
+<li><code>Experiment</code>: ejecuta episodios, decae epsilon y calcula métricas.</li>
+</ul>
+<p>La regla de Q-Learning implementada es:</p>
+<pre><code class="language-text">Q(s,a) &lt;- Q(s,a) + alpha * [r + gamma * max Q(s&#x27;,a&#x27;) - Q(s,a)]</code></pre>
+<p>La regla de SARSA implementada es:</p>
+<pre><code class="language-text">Q(s,a) &lt;- Q(s,a) + alpha * [r + gamma * Q(s&#x27;,a&#x27;) - Q(s,a)]</code></pre>
+<p>En los estados terminales no se suma valor futuro. Esto evita que la meta o la muerte por pozo arrastren valores inexistentes desde el siguiente estado.</p>
+<p>La política de entrenamiento es epsilon-greedy. Al principio explora mucho y al final explora menos. Si varias acciones tienen el mismo valor Q, se desempata aleatoriamente; esto evita que al comienzo todas las decisiónes se inclinen por la primera acción del enum.</p>
+<h2>4. Opcionales implementados</h2>
+<h3>4.1 Mapas desde fichero</h3>
+<p>Se ha implementado <code>Maze.LoadFromFile(path)</code>. El fichero permite definir:</p>
+<ul>
+<li>tamaño del mapa</li>
+<li>posición inicial</li>
+<li>posición de la meta</li>
+<li>pozos</li>
+<li>monedas</li>
+<li>paredes por celda</li>
+</ul>
+<p>El proyecto incluye <code>mapa_ejemplo.txt</code>. El cargador acepta tanto filas compactas, por ejemplo <code>..R..</code>, como celdas separadas por espacios cuando una casilla necesita varias paredes, por ejemplo <code>. UR . D L</code>.</p>
+<h3>4.2 Pozos y monedas</h3>
+<p>El entorno extendido incluye riesgo y recompensa intermedia. Este apartado es el que hace más visible la diferencia entre SARSA y Q-Learning.</p>
+<p>En el mapa con peligros usado para el benchmark:</p>
+<ul>
+<li>hay un pozo en la posición <code>(2,2)</code> con probabilidad de muerte <code>0.5</code>;</li>
+<li>hay una moneda de bonus <code>15</code> en <code>(0,4)</code>;</li>
+<li>hay una moneda de bonus <code>5</code> en <code>(3,1)</code>.</li>
+</ul>
+<p>El pozo no siempre mata. Esa incertidumbre deja espacio a una política más agresiva, que puede intentar pasar por zonas cercanas si la recompensa esperada lo compensa.</p>
+<h2>5. Diseño experimental</h2>
+<p>Se han ejecutado experimentos sobre dos mapas:</p>
+<ul>
+<li><code>base</code>: mapa original sin pozos ni monedas;</li>
+<li><code>hazards</code>: mapa extendido con pozo y monedas.</li>
+</ul>
+<p>Para cada mapa se han probado tres configuraciones. Cada configuración se ha ejecutado con los dos algoritmos y cinco semillas distintas.</p>
+<table>
+<thead><tr>
+<th>Configuración</th>
+<th>alpha</th>
+<th>gamma</th>
+<th>epsilon inicial</th>
+<th>epsilon final</th>
+<th>Episodios</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>config_a</td>
+<td>0.10</td>
+<td>0.95</td>
+<td>1.00</td>
+<td>0.05</td>
+<td>500</td>
+</tr>
+<tr>
+<td>config_b</td>
+<td>0.20</td>
+<td>0.95</td>
+<td>1.00</td>
+<td>0.01</td>
+<td>500</td>
+</tr>
+<tr>
+<td>config_c</td>
+<td>0.10</td>
+<td>0.80</td>
+<td>1.00</td>
+<td>0.05</td>
+<td>500</td>
+</tr>
+</tbody></table>
+<p>Semillas usadas:</p>
+<pre><code class="language-text">42, 101, 202, 303, 404</code></pre>
+<p>Las métricas de la tabla siguiente se calculan sobre los últimos 50 episodios y después se promedian entre las cinco semillas.</p>
+<h2>6. Resultados numéricos</h2>
+<table>
+<thead><tr>
+<th>Mapa</th>
+<th>Configuración</th>
+<th>Algoritmo</th>
+<th>éxito últimos 50 (%)</th>
+<th>Pasos medios</th>
+<th>Recompensa media</th>
+<th>Tiempo medio (ms)</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>base</td>
+<td>config_a</td>
+<td>Q-Learning</td>
+<td>100.0</td>
+<td>8.896</td>
+<td>92.104</td>
+<td>2.2</td>
+</tr>
+<tr>
+<td>base</td>
+<td>config_a</td>
+<td>SARSA</td>
+<td>100.0</td>
+<td>8.860</td>
+<td>92.140</td>
+<td>1.4</td>
+</tr>
+<tr>
+<td>base</td>
+<td>config_b</td>
+<td>Q-Learning</td>
+<td>100.0</td>
+<td>8.448</td>
+<td>92.552</td>
+<td>1.4</td>
+</tr>
+<tr>
+<td>base</td>
+<td>config_b</td>
+<td>SARSA</td>
+<td>100.0</td>
+<td>8.472</td>
+<td>92.528</td>
+<td>1.0</td>
+</tr>
+<tr>
+<td>base</td>
+<td>config_c</td>
+<td>Q-Learning</td>
+<td>100.0</td>
+<td>8.832</td>
+<td>92.168</td>
+<td>1.0</td>
+</tr>
+<tr>
+<td>base</td>
+<td>config_c</td>
+<td>SARSA</td>
+<td>100.0</td>
+<td>8.844</td>
+<td>92.156</td>
+<td>1.0</td>
+</tr>
+<tr>
+<td>hazards</td>
+<td>config_a</td>
+<td>Q-Learning</td>
+<td>98.4</td>
+<td>8.860</td>
+<td>93.520</td>
+<td>1.0</td>
+</tr>
+<tr>
+<td>hazards</td>
+<td>config_a</td>
+<td>SARSA</td>
+<td>100.0</td>
+<td>9.080</td>
+<td>92.220</td>
+<td>1.0</td>
+</tr>
+<tr>
+<td>hazards</td>
+<td>config_b</td>
+<td>Q-Learning</td>
+<td>99.6</td>
+<td>8.476</td>
+<td>96.564</td>
+<td>1.0</td>
+</tr>
+<tr>
+<td>hazards</td>
+<td>config_b</td>
+<td>SARSA</td>
+<td>100.0</td>
+<td>8.552</td>
+<td>92.448</td>
+<td>1.0</td>
+</tr>
+<tr>
+<td>hazards</td>
+<td>config_c</td>
+<td>Q-Learning</td>
+<td>99.2</td>
+<td>8.904</td>
+<td>95.096</td>
+<td>1.0</td>
+</tr>
+<tr>
+<td>hazards</td>
+<td>config_c</td>
+<td>SARSA</td>
+<td>100.0</td>
+<td>9.000</td>
+<td>92.060</td>
+<td>1.0</td>
+</tr>
+</tbody></table>
+<p>En el mapa base, los dos algoritmos terminan prácticamente empatados. Tiene sentido: no hay una zona peligrosa que castigue la exploración. Casi cualquier camino razonable hacia la meta acaba convergiendo a una política muy parecida.</p>
+<p>En el mapa con peligros aparece una diferencia más clara. Q-Learning obtiene más recompensa media en las tres configuraciones con <code>hazards</code>, sobre todo en <code>config_b</code>. SARSA conserva una tasa de éxito ligeramente más estable, siempre del 100% en estos resultados. La lectura que hago es esta: Q-Learning aprende una política algo más ambiciosa respecto al valor esperado, mientras que SARSA queda más condicionado por las acciones exploratorias que realmente ejecuta durante el entrenamiento.</p>
+<h2>7. Curvas de aprendizaje</h2>
+<p>Las curvas estan promediadas sobre cinco semillas y suavizadas con una media móvil de 15 episodios. El suavizado no cambia los datos de las tablas; solo hace que las figuras se lean mejor.</p>
+<h3>7.1 Mapa base</h3>
+<h4>Configuración A</h4>
+<figure><img src="figures/base_config_a_reward.svg" alt="Recompensa base config A"><figcaption>Recompensa base config A</figcaption></figure>
+<figure><img src="figures/base_config_a_steps.svg" alt="Pasos base config A"><figcaption>Pasos base config A</figcaption></figure>
+<h4>Configuración B</h4>
+<figure><img src="figures/base_config_b_reward.svg" alt="Recompensa base config B"><figcaption>Recompensa base config B</figcaption></figure>
+<figure><img src="figures/base_config_b_steps.svg" alt="Pasos base config B"><figcaption>Pasos base config B</figcaption></figure>
+<h4>Configuración C</h4>
+<figure><img src="figures/base_config_c_reward.svg" alt="Recompensa base config C"><figcaption>Recompensa base config C</figcaption></figure>
+<figure><img src="figures/base_config_c_steps.svg" alt="Pasos base config C"><figcaption>Pasos base config C</figcaption></figure>
+<h3>7.2 Mapa con peligros</h3>
+<h4>Configuración A</h4>
+<figure><img src="figures/hazards_config_a_reward.svg" alt="Recompensa hazards config A"><figcaption>Recompensa hazards config A</figcaption></figure>
+<figure><img src="figures/hazards_config_a_steps.svg" alt="Pasos hazards config A"><figcaption>Pasos hazards config A</figcaption></figure>
+<h4>Configuración B</h4>
+<figure><img src="figures/hazards_config_b_reward.svg" alt="Recompensa hazards config B"><figcaption>Recompensa hazards config B</figcaption></figure>
+<figure><img src="figures/hazards_config_b_steps.svg" alt="Pasos hazards config B"><figcaption>Pasos hazards config B</figcaption></figure>
+<h4>Configuración C</h4>
+<figure><img src="figures/hazards_config_c_reward.svg" alt="Recompensa hazards config C"><figcaption>Recompensa hazards config C</figcaption></figure>
+<figure><img src="figures/hazards_config_c_steps.svg" alt="Pasos hazards config C"><figcaption>Pasos hazards config C</figcaption></figure>
+<p>En las gráficas del mapa base se ve una caida rapida de los pasos por episodio. Al principio hay exploracion casi aleatoria; hacia el final, con epsilon bajo, el agente repite una ruta corta.</p>
+<p>En <code>hazards</code>, las curvas son algo más irregulares. No es raro: el pozo tiene probabilidad de muerte, y las monedas introducen recompensas intermedias. Una misma ruta puede salir muy bien o terminar mal dependiendo de la transición concreta.</p>
+<h2>8. Políticas finales</h2>
+<p>Las siguientes políticas son ejemplos representativos de <code>config_b</code> con semilla <code>42</code>. Uso esta configuración porque fue la más rápida en el mapa base y también dio la mayor recompensa media de Q-Learning en el mapa con peligros.</p>
+<h3>8.1 Mapa base - Q-Learning</h3>
+<pre><code class="language-text">+---+---+---+---+---+
+| v   v | v   v   v |
++   +   +   +   +   +
+| v | v   &gt;   &gt;   v |
++   +   +---+   +   +
+| v   v | v   &gt;   v |
++   +   +   +---+   +
+| v | &gt;   v | v   v |
++   +---+   +   +   +
+| &gt;   &gt;   &gt;   &gt;   G |
++---+---+---+---+---+</code></pre>
+<h3>8.2 Mapa base - SARSA</h3>
+<pre><code class="language-text">+---+---+---+---+---+
+| v   v | &gt;   v   v |
++   +   +   +   +   +
+| v | v   &gt;   &gt;   v |
++   +   +---+   +   +
+| v   v | v   &gt;   v |
++   +   +   +---+   +
+| v | &gt;   v | v   v |
++   +---+   +   +   +
+| &gt;   &gt;   &gt;   &gt;   G |
++---+---+---+---+---+</code></pre>
+<p>En el mapa base las políticas son casi iguales. La diferencia de la primera fila no cambia mucho el resultado final, porque ambas terminan llevando al agente hacia la zona inferior derecha.</p>
+<h3>8.3 Mapa con peligros - Q-Learning</h3>
+<pre><code class="language-text">+---+---+---+---+---+
+| v   v | &gt;   &gt;   v |
++   +   +   +   +   +
+| v | v   &gt;   v   v |
++   +   +---+   +   +
+| &gt;   v | X   &gt;   v |
++   +   +   +---+   +
+| v | &gt;   v | v   v |
++   +---+   +   +   +
+| &gt;   &gt;   &gt;   &gt;   G |
++---+---+---+---+---+</code></pre>
+<h3>8.4 Mapa con peligros - SARSA</h3>
+<pre><code class="language-text">+---+---+---+---+---+
+| v   &lt; | &gt;   ^   v |
++   +   +   +   +   +
+| v | v   &gt;   &gt;   v |
++   +   +---+   +   +
+| v   &lt; | X   &gt;   v |
++   +   +   +---+   +
+| v | &gt;   v | &gt;   v |
++   +---+   +   +   +
+| &gt;   &gt;   &gt;   &gt;   G |
++---+---+---+---+---+</code></pre>
+<p>Aquí si aparece una diferencia más interesante. Q-Learning toma decisiones que maximizan el valor de la mejor acción futura. SARSA, al actualizar con la acción que realmente ejecuta, queda más expuesto al coste de explorar cerca del pozo. Por eso puede aprender rutas algo más conservadoras en zonas donde una acción exploratoria mala tiene consecuencias.</p>
+<p>No afirmaría que en este mapa la diferencia sea extrema. El laberinto es pequeño, el pozo solo tiene probabilidad de muerte <code>0.5</code> y hay monedas que compensan parte del riesgo. Aun así, los resultados ya muestran el patrón esperado: Q-Learning saca más recompensa media en <code>hazards</code>, mientras SARSA mantiene el éxito más estable.</p>
+<h2>9. Efecto de gamma</h2>
+<p>La configuración C usa <code>gamma = 0.80</code>, frente a <code>gamma = 0.95</code> en A y B. Al bajar gamma, el agente valora menos las recompensas lejanas. Dicho de forma simple: mira menos a largo plazo.</p>
+<p>En el mapa base no cambia demasiado el resultado final. La meta está cerca, el mapa es pequeño y no hay recompensas intermedias. Por eso <code>config_c</code> sigue llegando al 100% de éxito con ambos algoritmos.</p>
+<p>En <code>hazards</code>, bajar gamma reduce un poco la ventaja de planificar a largo plazo, pero no destruye el aprendizaje. Q-Learning mantiene recompensas medias altas: <code>95.096</code> en <code>config_c</code>, frente a <code>96.564</code> en <code>config_b</code>. SARSA se queda cerca de <code>92</code>, con pequeñas variaciones. Mi interpretación es que el mapa no es lo bastante grande para que gamma cambie radicalmente la política, pero si se nota en la forma de valorar monedas, riesgo y meta.</p>
+<h2>10. Respuestas a las preguntas de comparativa</h2>
+<h3>Qué algoritmo aprende más rápido en el mapa base</h3>
+<p>En el mapa base no hay una diferencia fuerte. Ambos llegan al 100% de éxito en los últimos 50 episodios para las tres configuraciónes. Si miramos pasos medios, <code>config_b</code> es la mejor: Q-Learning obtiene <code>8.448</code> pasos medios y SARSA <code>8.472</code>. La diferencia es mínima.</p>
+<p>Mi conclusión es que, en este mapa concreto, ninguno domina de forma clara. Q-Learning puede converger algo más directo en algunas semillas porque usa el máximo valor futuro, pero SARSA no queda atrás porque el entorno no castiga demasiado la exploración.</p>
+<h3>Si las políticas finales son idénticas</h3>
+<p>No son exactamente idénticas, aunque en el mapa base terminan siendo muy parecidas. En el mapa con peligros hay más diferencias locales, sobre todo alrededor del pozo y de las monedas.</p>
+<p>La razon es la actualización. Q-Learning actualiza suponiendo que en el siguiente estado se tomará la mejor acción. SARSA actualiza usando la acción que se ha elegido de verdad, que durante el entrenamiento puede ser exploratoria. Eso hace que SARSA internalice mejor el riesgo de desviarse.</p>
+<h3>Cómo afecta gamma al horizonte</h3>
+<p>Un gamma alto mantiene mucho peso en recompensas futuras. El agente está más dispuesto a seguir rutas que no dan recompensa inmediata si conducen a una buena recompensa después.</p>
+<p>Un gamma más bajo vuelve al agente más miope. En mapas pequeños puede seguir funcionando bien, pero en mapas grandes o con recompensas intermedias mal colocadas podría preferir decisiones que parecen buenas a corto plazo y no tanto a largo plazo.</p>
+<h2>11. Archivos generados</h2>
+<p>Los datos crudos estan en:</p>
+<pre><code class="language-text">results/benchmark/</code></pre>
+<p>Los resumenes principales son:</p>
+<pre><code class="language-text">results/benchmark/summary_by_seed.csv
+results/benchmark/summary_averages.csv</code></pre>
+<p>Las figuras de esta memoria se han generado desde los CSV con:</p>
+<pre><code class="language-text">python scripts/generate_report_figures.py</code></pre>
+<p>Esto permite regenerarlas si se cambian semillas, configuraciones o recompensas.</p>
+<h2>12. Conclusiones</h2>
+<p>La práctica confirma la diferencia clásica entre SARSA y Q-Learning. En el mapa base, donde no hay riesgo real, los dos algoritmos se comportan casi igual. Los dos aprenden rutas cortas y alcanzan el 100% de éxito.</p>
+<p>En el mapa con peligros, Q-Learning obtiene más recompensa media. SARSA mantiene una tasa de éxito ligeramente más solida. No es una contradicción: Q-Learning aprende una política más optimista respecto al mejor futuro posible, mientras SARSA aprende teniendo en cuenta la política exploratoria que sigue durante el entrenamiento.</p>
+<p>Para una práctica de videojuegos, esta diferencia es bastante útil. Si se quiere un NPC que busque rutas eficientes y acepte riesgo, Q-Learning encaja bien. Si se quiere un comportamiento más prudente cuando hay peligro cerca, SARSA tiene más sentido.</p>
+<h2>13. Bibliografía</h2>
+<ul>
+<li>Sutton, R. S. y Barto, A. G. Reinforcement Learning: An Introduction. Segunda edición. MIT Press, 2018. Capitulo 6.</li>
+<li>Transparencias de la asignatura Inteligencia Artificial Avanzada, Tema 4: Aprendizaje por Refuerzo.</li>
+</ul>
+</body>
+</html>
